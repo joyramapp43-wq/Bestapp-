@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>WhatsApp Lite</title>
+    
+    <!-- Dynamic Manifest for Direct PWA App Download -->
+    <link rel="manifest" href='data:application/manifest+json,{"short_name":"WhatsApp","name":"WhatsApp Web App","icons":[{"src":"https://cdn-icons-png.flaticon.com/512/3670/3670051.png","sizes":"192x192","type":"image/png"}],"start_url":".","background_color":"#075E54","theme_color":"#075E54","display":"standalone"}'>
+    <meta name="theme-color" content="#075E54">
+
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-storage.js"></script>
+
+    <style>
+        :root {
+            --wa-teal: #075E54;
+            --wa-light-teal: #128C7E;
+            --wa-green: #25D366;
+            --wa-bg: #efeae2;
+            --wa-bubble-sent: #d9fdd3;
+        }
+
+        * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 0; }
+
+        body {
+            background-color: #111b21;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        .app-container {
+            width: 100%;
+            max-width: 450px;
+            height: 100vh;
+            background: #fff;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* Registration Screen */
+        #auth-screen {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--wa-teal);
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            color: white;
+        }
+
+        .auth-input {
+            width: 85%;
+            padding: 12px 15px;
+            margin: 10px 0;
+            border-radius: 8px;
+            border: none;
+            outline: none;
+            font-size: 16px;
+        }
+
+        .btn-green {
+            background: var(--wa-green);
+            color: white;
+            border: none;
+            padding: 12px 22px;
+            border-radius: 25px;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* App Banner / Header */
+        .header {
+            background: var(--wa-teal);
+            color: white;
+            padding: 12px 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+
+        .header h2 { font-size: 20px; }
+
+        /* User Chat List */
+        .chat-list {
+            flex: 1;
+            overflow-y: auto;
+            background: #fff;
+        }
+
+        .user-item {
+            display: flex;
+            align-items: center;
+            padding: 12px 15px;
+            border-bottom: 1px solid #f0f0f0;
+            cursor: pointer;
+        }
+
+        .user-item:active { background: #f5f5f5; }
+
+        .avatar {
+            width: 45px; height: 45px;
+            border-radius: 50%;
+            object-fit: cover;
+            margin-right: 15px;
+        }
+
+        .user-info { flex: 1; }
+        .user-info h4 { font-size: 16px; color: #000; margin-bottom: 3px; }
+        .user-info p { font-size: 12px; color: #888; }
+        .status-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+        .online { background: var(--wa-green); }
+        .offline { background: #ccc; }
+
+        /* Private 1-to-1 Chat View */
+        #chat-room {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--wa-bg);
+            z-index: 500;
+            display: none;
+            flex-direction: column;
+        }
+
+        .chat-header {
+            background: var(--wa-teal);
+            color: white;
+            padding: 10px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .messages-area {
+            flex: 1;
+            padding: 15px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86edd0f0-76b1-11e7-9a72-33a018461007.png');
+        }
+
+        .msg-bubble {
+            max-width: 75%;
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-size: 14px;
+            position: relative;
+            word-wrap: break-word;
+        }
+
+        .msg-sent { background: var(--wa-bubble-sent); align-self: flex-end; }
+        .msg-received { background: #fff; align-self: flex-start; }
+
+        .msg-bubble img, .msg-bubble video {
+            max-width: 100%;
+            border-radius: 6px;
+            margin-top: 5px;
+        }
+
+        /* Bottom Control Panel */
+        .chat-input-bar {
+            background: #f0f0f0;
+            padding: 8px 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .chat-input-bar input[type="text"] {
+            flex: 1;
+            padding: 10px 15px;
+            border-radius: 20px;
+            border: none;
+            outline: none;
+            font-size: 15px;
+        }
+
+        /* Real-Time Audio Calling UI */
+        #call-screen {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: #111b21;
+            color: white;
+            z-index: 2000;
+            display: none;
+            flex-direction: column;
+            justify-content: space-around;
+            align-items: center;
+        }
+
+        .call-actions { display: flex; gap: 30px; }
+        .btn-call { width: 60px; height: 60px; border-radius: 50%; border: none; font-size: 24px; cursor: pointer; color: white; }
+        .btn-accept { background: #25D366; }
+        .btn-reject { background: #EA4335; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+
+    <!-- 1. Authentication Screen -->
+    <div id="auth-screen">
+        <h2>WhatsApp এ স্বাগতম</h2>
+        <input type="text" id="reg-name" class="auth-input" placeholder="আপনার নাম লিখুন">
+        <input type="file" id="reg-avatar" accept="image/*" style="margin: 10px 0; color:white;">
+        <button class="btn-green" id="reg-btn" onclick="registerUser()">শুরু করুন</button>
+    </div>
+
+    <!-- 2. Main Chat Directory View -->
+    <div class="header">
+        <h2>WhatsApp</h2>
+        <!-- App Install Button -->
+        <button class="btn-green" id="install-app-btn" onclick="installPWA()">📥 অ্যাপ ইনস্টল</button>
+    </div>
+
+    <div class="chat-list" id="users-list-container"></div>
+
+    <!-- 3. One-to-One Chat Interface -->
+    <div id="chat-room">
+        <div class="chat-header">
+            <button onclick="closeChat()" style="background:none; border:none; color:white; font-size:20px; cursor:pointer;">⬅️</button>
+            <img id="active-chat-avatar" class="avatar" src="" style="width:35px; height:35px;">
+            <div style="flex:1;">
+                <h4 id="active-chat-name" style="margin:0; font-size:16px;">User Name</h4>
+                <small id="active-chat-status" style="font-size:11px; color:#ddd;">অনলাইন</small>
+            </div>
+            <button onclick="startAudioCall()" style="background:none; border:none; color:white; font-size:20px; cursor:pointer;">📞</button>
+        </div>
+
+        <div class="messages-area" id="messages-container"></div>
+
+        <div class="chat-input-bar">
+            <input type="file" id="media-input" style="display:none;" onchange="uploadMedia(event)">
+            <button onclick="document.getElementById('media-input').click()" style="background:none; border:none; font-size:20px; cursor:pointer;">📎</button>
+            <input type="text" id="chat-message-input" placeholder="মেসেজ লিখুন...">
+            <button onclick="sendTextMessage()" style="background:none; border:none; color:var(--wa-teal); font-size:22px; cursor:pointer;">▶</button>
+        </div>
+    </div>
+
+    <!-- 4. Real-time WebRTC Audio Call Screen -->
+    <div id="call-screen">
+        <img id="call-user-avatar" class="avatar" src="" style="width:120px; height:120px; border:3px solid var(--wa-green);">
+        <h3 id="call-user-name">User Name</h3>
+        <p id="call-status">কলিং...</p>
+        <p id="call-timer" style="font-size: 20px; font-weight: bold;">00:00</p>
+        <div class="call-actions">
+            <button class="btn-call btn-accept" id="accept-call-btn" onclick="acceptIncomingCall()">📞</button>
+            <button class="btn-call btn-reject" onclick="endCall()">❌</button>
+        </div>
+    </div>
+
+</div>
+
+<!-- Sound Resources -->
+<audio id="ringtone-audio" src="https://assets.mixkit.co/active_storage/sfx/1360/1360-preview.mp3" loop></audio>
+<audio id="remote-audio-player" autoplay></audio>
+
+<script>
+// Firebase Config Matrix
+const firebaseConfig = {
+  apiKey: "AIzaSyDb6B5ApA4W-wwk9tuoyl2rBkxpUideN2s",
+  authDomain: "business-mart-ce95b.firebaseapp.com",
+  databaseURL: "https://business-mart-ce95b-default-rtdb.firebaseio.com",
+  projectId: "business-mart-ce95b",
+  storageBucket: "business-mart-ce95b.firebasestorage.app",
+  messagingSenderId: "170861890839",
+  appId: "1:170861890839:web:a4b5f76880e451f4533b52"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+const storage = firebase.storage();
+
+let currentUser = JSON.parse(localStorage.getItem('wa_user')) || null;
+let activeTargetUser = null;
+let currentChatId = null;
+let deferredPrompt = null;
+
+let localStream = null;
+let peerConnection = null;
+let callTimerInterval = null;
+const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+// App Installation Handler
+window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    document.getElementById('install-app-btn').style.display = 'flex';
+});
+
+function installPWA() {
+    if (deferredPrompt) {
+        deferredPrompt.prompt();
+        deferredPrompt.userChoice.then(() => {
+            deferredPrompt = null;
+        });
+    } else {
+        alert("অ্যাপটি ইনস্টল করতে ক্রোম ব্রাউজারের উপরে ডানদিকে থাকা 3-Dots-এ ক্লিক করে 'Add to Home screen' বা 'Install app'-এ চাপ দিন।");
+    }
+}
+
+window.onload = function() {
+    if (!currentUser) {
+        document.getElementById('auth-screen').style.display = 'flex';
+    } else {
+        document.getElementById('auth-screen').style.display = 'none';
+        initApp();
+    }
+};
+
+async function registerUser() {
+    const nameInput = document.getElementById('reg-name');
+    const name = nameInput.value.trim();
+    const photoFile = document.getElementById('reg-avatar').files[0];
+    const btn = document.getElementById('reg-btn');
+
+    if (!name) return alert("দয়া করে আপনার নাম লিখুন");
+
+    btn.innerText = "প্রসেসিং হচ্ছে...";
+    btn.disabled = true;
+
+    const userId = "usr_" + Date.now();
+    let photoUrl = "https://cdn-icons-png.flaticon.com/512/149/149071.png";
+
+    if (photoFile) {
+        try {
+            const ref = storage.ref(`avatars/${userId}_${photoFile.name}`);
+            const snapshot = await ref.put(photoFile);
+            photoUrl = await snapshot.ref.getDownloadURL();
+        } catch (error) {
+            console.log("Storage bypass applied", error);
+        }
+    }
+
+    saveProfile(userId, name, photoUrl);
+}
+
+function saveProfile(id, name, photo) {
+    currentUser = { id, name, photo };
+    localStorage.setItem('wa_user', JSON.stringify(currentUser));
+    document.getElementById('auth-screen').style.display = 'none';
+    initApp();
+}
+
+function initApp() {
+    const myRef = db.ref('users/' + currentUser.id);
+    myRef.set({ id: currentUser.id, name: currentUser.name, photo: currentUser.photo, status: 'online' });
+    myRef.onDisconnect().update({ status: 'offline' });
+
+    db.ref('users').on('value', snapshot => {
+        const container = document.getElementById('users-list-container');
+        container.innerHTML = '';
+        snapshot.forEach(child => {
+            const user = child.val();
+            if (user.id !== currentUser.id) {
+                const div = document.createElement('div');
+                div.className = 'user-item';
+                div.onclick = () => openChatWithUser(user);
+                div.innerHTML = `
+                    <img src="${user.photo}" class="avatar">
+                    <div class="user-info">
+                        <h4>${user.name}</h4>
+                        <p><span class="status-dot ${user.status === 'online' ? 'online' : 'offline'}"></span> ${user.status}</p>
+                    </div>
+                `;
+                container.appendChild(div);
+            }
+        });
+    });
+
+    db.ref(`calls/${currentUser.id}`).on('value', snapshot => {
+        const callData = snapshot.val();
+        if (callData && callData.type === 'offer') {
+            document.getElementById('call-screen').style.display = 'flex';
+            document.getElementById('call-user-name').innerText = callData.callerName;
+            document.getElementById('call-user-avatar').src = callData.callerPhoto;
+            document.getElementById('call-status').innerText = "ইনকামিং কল...";
+            document.getElementById('accept-call-btn').style.display = 'inline-block';
+            document.getElementById('ringtone-audio').play().catch(() => {});
+        }
+    });
+}
+
+function openChatWithUser(targetUser) {
+    activeTargetUser = targetUser;
+    currentChatId = currentUser.id < targetUser.id ? `${currentUser.id}_${targetUser.id}` : `${targetUser.id}_${currentUser.id}`;
+
+    document.getElementById('active-chat-name').innerText = targetUser.name;
+    document.getElementById('active-chat-avatar').src = targetUser.photo;
+    document.getElementById('active-chat-status').innerText = targetUser.status;
+    document.getElementById('chat-room').style.display = 'flex';
+
+    db.ref(`chats/${currentChatId}`).on('value', snapshot => {
+        const box = document.getElementById('messages-container');
+        box.innerHTML = '';
+        snapshot.forEach(child => {
+            const msg = child.val();
+            const isMe = msg.senderId === currentUser.id;
+            const bubble = document.createElement('div');
+            bubble.className = `msg-bubble ${isMe ? 'msg-sent' : 'msg-received'}`;
+
+            if (msg.type === 'image') bubble.innerHTML = `<img src="${msg.content}">`;
+            else if (msg.type === 'video') bubble.innerHTML = `<video src="${msg.content}" controls></video>`;
+            else bubble.innerText = msg.content;
+
+            box.appendChild(bubble);
+        });
+        box.scrollTop = box.scrollHeight;
+    });
+}
+
+function closeChat() {
+    document.getElementById('chat-room').style.display = 'none';
+}
+
+function sendTextMessage() {
+    const input = document.getElementById('chat-message-input');
+    const text = input.value.trim();
+    if (!text) return;
+
+    db.ref(`chats/${currentChatId}`).push({
+        senderId: currentUser.id,
+        type: 'text',
+        content: text,
+        timestamp: Date.now()
+    });
+    input.value = '';
+}
+
+async function uploadMedia(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    try {
+        const ref = storage.ref(`chats/${currentChatId}/${Date.now()}_${file.name}`);
+        const snapshot = await ref.put(file);
+        const url = await snapshot.ref.getDownloadURL();
+        const type = file.type.startsWith('image/') ? 'image' : (file.type.startsWith('video/') ? 'video' : 'file');
+        
+        db.ref(`chats/${currentChatId}`).push({
+            senderId: currentUser.id,
+            type: type,
+            content: url,
+            timestamp: Date.now()
+        });
+    } catch (err) {
+        alert("ফাইল পাঠাতে ব্যর্থ হয়েছে। পুনরায় চেষ্টা করুন।");
+    }
+}
+
+async function startAudioCall() {
+    if (!activeTargetUser) return;
+    
+    document.getElementById('call-screen').style.display = 'flex';
+    document.getElementById('call-user-name').innerText = activeTargetUser.name;
+    document.getElementById('call-user-avatar').src = activeTargetUser.photo;
+    document.getElementById('call-status').innerText = "ক্রিং ক্রিং...";
+    document.getElementById('accept-call-btn').style.display = 'none';
+    document.getElementById('ringtone-audio').play().catch(() => {});
+
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    peerConnection = new RTCPeerConnection(rtcConfig);
+    localStream.getTracks().forEach(t => peerConnection.addTrack(t, localStream));
+
+    peerConnection.ontrack = e => {
+        document.getElementById('remote-audio-player').srcObject = e.streams[0];
+    };
+
+    const offer = await peerConnection.createOffer();
+    await peerConnection.setLocalDescription(offer);
+
+    db.ref(`calls/${activeTargetUser.id}`).set({
+        type: 'offer',
+        sdp: offer.sdp,
+        callerId: currentUser.id,
+        callerName: currentUser.name,
+        callerPhoto: currentUser.photo
+    });
+
+    db.ref(`calls/${currentUser.id}_answer`).on('value', async snapshot => {
+        const answer = snapshot.val();
+        if (answer && answer.type === 'answer') {
+            document.getElementById('ringtone-audio').pause();
+            document.getElementById('call-status').innerText = "কথা চলছে...";
+            await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+            startTimer();
+        }
+    });
+}
+
+async function acceptIncomingCall() {
+    document.getElementById('ringtone-audio').pause();
+    document.getElementById('accept-call-btn').style.display = 'none';
+    document.getElementById('call-status').innerText = "কথা চলছে...";
+
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    peerConnection = new RTCPeerConnection(rtcConfig);
+    localStream.getTracks().forEach(t => peerConnection.addTrack(t, localStream));
+
+    peerConnection.ontrack = e => {
+        document.getElementById('remote-audio-player').srcObject = e.streams[0];
+    };
+
+    const callSnapshot = await db.ref(`calls/${currentUser.id}`).once('value');
+    const callData = callSnapshot.val();
+
+    await peerConnection.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: callData.sdp }));
+    const answer = await peerConnection.createAnswer();
+    await peerConnection.setLocalDescription(answer);
+
+    db.ref(`calls/${callData.callerId}_answer`).set({ type: 'answer', sdp: answer.sdp });
+    startTimer();
+}
+
+function startTimer() {
+    let secs = 0;
+    callTimerInterval = setInterval(() => {
+        secs++;
+        let m = Math.floor(secs / 60);
+        let s = secs % 60;
+        document.getElementById('call-timer').innerText = `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+    }, 1000);
+}
+
+function endCall() {
+    document.getElementById('ringtone-audio').pause();
+    if (peerConnection) peerConnection.close();
+    clearInterval(callTimerInterval);
+    document.getElementById('call-screen').style.display = 'none';
+    db.ref(`calls/${currentUser.id}`).remove();
+    if (activeTargetUser) db.ref(`calls/${activeTargetUser.id}`).remove();
+}
+</script>
+</body>
+</html>
